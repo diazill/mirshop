@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductImageController;
 use App\Http\Controllers\Api\V1\ProductUnitBarcodeController;
 use App\Http\Controllers\Api\V1\StoreController;
+use App\Http\Controllers\Api\V1\WarehouseProductController;
 use App\Http\Controllers\Api\V1\WarehouseStockController;
 use App\Http\Controllers\Api\V1\SyncController;
 use App\Http\Middleware\PublicCacheHeaders;
@@ -58,6 +59,9 @@ Route::prefix('v1')->group(function () {
         // Kelola barang (aplikasi HP, online): barcode, stok, foto.
         Route::middleware('role:owner,admin,gudang')->group(function () {
             Route::put('/product-units/{productUnit}/barcode', [ProductUnitBarcodeController::class, 'update']);
+            Route::get('/products/{product}/edit', [WarehouseProductController::class, 'show']);
+            Route::patch('/products/{product}', [WarehouseProductController::class, 'update'])->middleware('throttle:60,1');
+            Route::put('/product-units/{productUnit}/prices', [WarehouseProductController::class, 'prices'])->middleware('throttle:60,1');
             Route::post('/stock/opname', [WarehouseStockController::class, 'opname'])->middleware('throttle:60,1');
             Route::post('/stock/adjust', [WarehouseStockController::class, 'adjust'])->middleware('throttle:60,1');
             Route::post('/products/{product}/images', [ProductImageController::class, 'store'])->middleware('throttle:20,1');

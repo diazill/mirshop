@@ -106,7 +106,7 @@ Semua endpoint di bawah prefix `/api/v1`. Dokumentasi lengkap (Scramble) tersedi
 | Kasir | `GET /barcode/{barcode}`, `GET/POST /pos/transactions`, `GET /pos/transactions/{id}`, `POST /pos/transactions/{id}/cancel`, `GET /pos/summary`, `GET /store` | Owner, admin, kasir (batal: owner) |
 | Pelanggan | `GET/POST /customers`, `GET /customers/{id}` | Owner, admin, kasir |
 | Sinkron HP | `GET /sync/catalog`, `POST /sync/transactions` | Token dari perangkat terdaftar |
-| Gudang | `PUT /product-units/{id}/barcode`, `POST /stock/opname`, `POST /stock/adjust`, `POST /products/{id}/images` | Owner, admin, gudang |
+| Gudang | `GET /products/{id}/edit`, `PATCH /products/{id}`, `PUT /product-units/{id}/prices`, `PUT /product-units/{id}/barcode`, `POST /stock/opname`, `POST /stock/adjust`, `POST /products/{id}/images` | Owner, admin, gudang (aktif/nonaktif barang: owner, admin) |
 
 Format error:
 

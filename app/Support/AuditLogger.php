@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\AuditLog;
+use App\Models\CustomerAccount;
 use App\Models\User;
 use BackedEnum;
 use DateTimeInterface;
@@ -29,10 +30,15 @@ final class AuditLogger
         ?string $subjectLabel = null,
         array $changes = [],
         array $context = [],
-        ?User $actor = null,
+        User|CustomerAccount|null $actor = null,
     ): AuditLog {
         $request = app()->runningInConsole() && ! app()->runningUnitTests() ? null : request();
         $actor ??= auth()->user();
+
+        // Perubahan oleh pelanggan toko online sendiri (mis. ganti email): user_id tetap null (bukan staf).
+        if ($actor instanceof CustomerAccount) {
+            $context = ['customer_account_id' => $actor->getKey()] + $context;
+        }
 
         return AuditLog::query()->create([
             'user_id' => $actor instanceof User ? $actor->getKey() : null,
@@ -47,7 +53,7 @@ final class AuditLogger
                 $request->is('api/*') => 'api',
                 default => 'panel',
             },
-            'ip_address' => $request?->ip(),
+            'ip_address' => $request ? ClientIp::of($request) : null,
             'user_agent' => $request ? Str::limit((string) $request->userAgent(), 252) ?: null : null,
         ]);
     }

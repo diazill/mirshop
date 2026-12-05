@@ -22,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'active' => EnsureUserIsActive::class,
             'role' => EnsureUserHasRole::class,
             'device' => \App\Http\Middleware\EnsureRegisteredDevice::class,
+            'customer' => \App\Http\Middleware\EnsureCustomerAccount::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

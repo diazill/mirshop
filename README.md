@@ -6,7 +6,7 @@ Dashboard admin dan API untuk toko pakan ternak, unggas, dan makanan hewan pelih
 |---|---|---|
 | **Dashboard admin** (proyek ini, Filament) | Owner, admin | Panel web di `/admin` |
 | **Aplikasi HP staf** (Flutter, offline-first) | Kasir, staf gudang | API `/api/v1` dengan token login |
-| **Toko online** (Next.js) | Pembeli | API publik `/api/v1/products` |
+| **Toko online** (Next.js) | Pembeli | API publik `/api/v1/products`, akun pelanggan `/api/v1/customer/*` |
 
 Aplikasi lain tidak boleh terhubung langsung ke database. Semua akses data lewat API ini.
 
@@ -32,6 +32,11 @@ Aplikasi lain tidak boleh terhubung langsung ke database. Semua akses data lewat
 
 **Gudang (aplikasi HP)**
 - Daftarkan barcode, opname, koreksi stok, upload foto produk.
+
+**Akun pelanggan toko online**
+- Daftar dan masuk dengan email + kata sandi, akun Google, atau nomor HP + OTP WhatsApp; satu akun bisa memakai beberapa cara masuk sekaligus.
+- Profil, buku alamat (maks. 10), keranjang tersimpan di akun, hapus akun.
+- Terpisah dari staf (`users`) dan Pelanggan toko (`customers`). Admin menautkan akun ke Pelanggan toko, menonaktifkan, atau mengirim tautan reset kata sandi dari menu **Penjualan → Akun toko online**.
 
 **Keamanan**
 - Audit log (khusus owner): login dashboard dan aplikasi HP (berhasil/gagal beserta alasannya), perubahan harga, HPP, satuan, pengguna, perangkat, token, dan pengaturan toko. Password dan token tidak pernah dicatat. Disimpan 2 tahun.
@@ -83,7 +88,11 @@ Variabel penting di `.env` (isi sesuai lingkungan masing-masing; **jangan pernah
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET` | Penyimpanan foto (disk `s3`) |
 | `AWS_ENDPOINT`, `AWS_URL`, `AWS_USE_PATH_STYLE_ENDPOINT` | Wajib untuk penyimpanan S3-compatible selain AWS. `AWS_URL` = URL publik bucket untuk menampilkan foto |
 | `CACHE_STORE` | Disarankan `file` atau `redis` bila database jauh dari server (rate limiter memakai cache) |
-| `STOREFRONT_API_KEY`, `STOREFRONT_API_PER_MINUTE` | Kunci rahasia server toko online (header `X-Storefront-Key`) untuk batas request katalog publik yang lebih tinggi. Kosong = fitur mati |
+| `STOREFRONT_API_KEY`, `STOREFRONT_API_PER_MINUTE` | Kunci rahasia server toko online (header `X-Storefront-Key`) untuk batas request katalog publik yang lebih tinggi. Dengan kunci ini, header `X-Client-IP` dipercaya sebagai IP pengunjung (rate limit login pelanggan, audit log). Kosong = fitur mati, dan semua pelanggan dihitung satu IP |
+| `STOREFRONT_URL` | Alamat toko online untuk tautan di email pelanggan (verifikasi email, reset kata sandi) |
+| `GOOGLE_CLIENT_ID` | OAuth Client ID Google untuk login Google pelanggan. Kosong = login Google mati (503 `GOOGLE_BELUM_TERSEDIA`) |
+| `WHATSAPP_DRIVER` | Pengirim OTP WhatsApp. `log` hanya untuk lokal (kode ditulis ke log, ditolak di produksi). Layanan produksi belum dipilih: OTP menjawab 503 `OTP_BELUM_TERSEDIA` |
+| `MAIL_*` | SMTP untuk email verifikasi dan reset kata sandi pelanggan |
 
 Zona waktu aplikasi tetap UTC. Zona waktu toko (WIB/WITA/WIT) diatur owner di **Pengaturan → Pengaturan Toko**.
 
@@ -107,6 +116,8 @@ Semua endpoint di bawah prefix `/api/v1`. Dokumentasi lengkap (Scramble) tersedi
 | Pelanggan | `GET/POST /customers`, `GET /customers/{id}` | Owner, admin, kasir |
 | Sinkron HP | `GET /sync/catalog`, `POST /sync/transactions` | Token dari perangkat terdaftar |
 | Gudang | `GET /products/{id}/edit`, `PATCH /products/{id}`, `PUT /product-units/{id}/prices`, `PUT /product-units/{id}/barcode`, `POST /stock/opname`, `POST /stock/adjust`, `POST /products/{id}/images` | Owner, admin, gudang (aktif/nonaktif barang: owner, admin) |
+| Akun pelanggan: masuk | `POST /customer/register`, `/customer/login`, `/customer/auth/google`, `/customer/otp/request`, `/customer/otp/verify`, `/customer/email/verify`, `/customer/password/forgot`, `/customer/password/reset` | Publik (dibatasi per pengunjung) |
+| Akun pelanggan | `GET/PATCH/DELETE /customer/me`, `POST /customer/logout`, `POST /customer/email/resend`, `POST/DELETE /customer/me/google`, `POST /customer/me/phone/request`, `POST /customer/me/phone/verify`, `PUT /customer/me/email`, `PUT /customer/me/password`, `POST /customer/me/delete-otp`, `/customer/addresses…`, `GET/PUT /customer/cart`, `POST /customer/cart/merge` | Token akun pelanggan (token staf ditolak, begitu juga sebaliknya) |
 
 Format error:
 
@@ -122,6 +133,7 @@ Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok) wajib membawa
 |---|---|
 | `php artisan stock:verify [--product=ID]` | Cek apakah stok produk cocok dengan riwayat mutasinya |
 | `php artisan users:assign-role <email> <role>` | Ubah peran user (`owner`, `admin`, `kasir`, `gudang`) |
+| `php artisan customer-accounts:test [email] [--password=] [--phone=] [--name=] [--no-token]` | Buat atau perbarui akun toko online untuk dites sendiri (email dan HP langsung terverifikasi), lalu cetak token Bearer. Kata sandi acak bila tidak diisi |
 
 ## Struktur kode
 

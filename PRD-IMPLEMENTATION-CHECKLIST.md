@@ -204,7 +204,9 @@ Fondasi yang dibuat setelah audit:
 
 ### 4.1 Layanan inti
 - [x] API auth dasar dengan Sanctum
-- [ ] Pendaftaran akun toko online dan autentikasi cookie Next.js
+- [x] Pendaftaran akun toko online (API `/customer/*`: email + kata sandi, Google, OTP WhatsApp; profil, alamat, keranjang). Cookie disimpan di sisi Next.js
+  - [ ] Pengirim WhatsApp produksi (layanan belum dipilih owner; OTP menjawab 503 sampai driver dibuat)
+  - [ ] `GOOGLE_CLIENT_ID` dan SMTP di server produksi
 - [x] PricingService (harga khusus per satuan dan jenis harga, lalu harga dasar × isi)
 - [x] StockService (`increase`, `decrease`, `adjust`, `opname`)
 - [ ] OrderService

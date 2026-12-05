@@ -32,7 +32,8 @@ class ApiDocsTest extends TestCase
         $spec = $this->get('/docs/api.json')->assertOk()->json();
 
         $this->assertSame(
-            ['Login', 'Katalog publik', 'Kasir (POS)', 'Pelanggan', 'Sinkron HP offline', 'Gudang'],
+            ['Login', 'Katalog publik', 'Kasir (POS)', 'Pelanggan', 'Sinkron HP offline', 'Gudang',
+                'Akun pelanggan: masuk', 'Akun pelanggan: profil', 'Akun pelanggan: alamat', 'Akun pelanggan: keranjang'],
             array_column($spec['tags'], 'name'),
         );
         $this->assertArrayHasKey('/v1/pos/transactions', $spec['paths']);

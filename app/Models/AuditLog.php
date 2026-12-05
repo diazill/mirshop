@@ -29,6 +29,7 @@ class AuditLog extends Model
         'login_failed' => 'Login gagal',
         'login_blocked' => 'Login diblokir (terlalu sering)',
         'token_revoked' => 'Login aplikasi dicabut / logout',
+        'password_reset_sent' => 'Tautan reset kata sandi dikirim',
     ];
 
     public const SUBJECTS = [
@@ -41,6 +42,7 @@ class AuditLog extends Model
         'setting' => 'Pengaturan toko',
         'store_hours' => 'Jam buka & libur',
         'customer' => 'Pelanggan',
+        'customer_account' => 'Akun toko online',
     ];
 
     protected $guarded = ['id'];

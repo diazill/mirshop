@@ -6,6 +6,10 @@ use App\Models\PersonalAccessToken;
 use App\Models\Purchase;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CustomerAuth\LogWhatsAppSender;
+use App\Services\CustomerAuth\UnconfiguredWhatsAppSender;
+use App\Services\CustomerAuth\WhatsAppSender;
+use App\Support\ClientIp;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
@@ -24,7 +28,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Pengirim OTP WhatsApp. Tambahkan driver di sini setelah owner memilih layanan.
+        $this->app->bind(WhatsAppSender::class, fn () => match (config('services.whatsapp.driver')) {
+            'log' => new LogWhatsAppSender(),
+            default => new UnconfiguredWhatsAppSender(),
+        });
     }
 
     /**
@@ -48,15 +56,37 @@ class AppServiceProvider extends ServiceProvider
         // X-Storefront-Key yang benar mendapat batas sendiri yang lebih longgar, supaya build
         // (prerender semua halaman produk) tidak kena 429. Kunci hanya disimpan di env kedua server.
         RateLimiter::for('public-api', function (Request $request): Limit {
-            $key = (string) config('services.storefront.key');
-            $sent = (string) $request->header('X-Storefront-Key');
-
-            if ($key !== '' && $sent !== '' && hash_equals($key, $sent)) {
+            if (ClientIp::isStorefront($request)) {
                 return Limit::perMinute((int) config('services.storefront.per_minute'))->by('storefront');
             }
 
             return Limit::perMinute(120)->by($request->ip());
         });
+
+        // Akun toko online: dihitung per pengunjung (X-Client-IP dari server toko online, lihat ClientIp),
+        // bukan per IP server Next.js, supaya salah ketik kata sandi satu orang tidak mengunci semua pelanggan.
+        RateLimiter::for('customer-auth', function (Request $request): array {
+            $ip = (string) ClientIp::of($request);
+            $identifier = mb_strtolower(trim((string) ($request->input('email') ?: $request->input('phone'))));
+
+            return array_filter([
+                Limit::perMinute(30)->by("customer-auth-ip:{$ip}"),
+                // 10, bukan 5: satu kali masuk dengan OTP bisa butuh minta kode + beberapa kali salah ketik.
+                $identifier !== '' ? Limit::perMinute(10)->by('customer-auth-id:' . sha1($identifier) . "|{$ip}") : null,
+            ]);
+        });
+
+        RateLimiter::for('customer-forgot', function (Request $request): array {
+            $email = mb_strtolower(trim((string) $request->input('email')));
+
+            return [
+                Limit::perMinute(5)->by('customer-forgot-ip:' . ClientIp::of($request)),
+                Limit::perHour(5)->by('customer-forgot-email:' . sha1($email)),
+            ];
+        });
+
+        RateLimiter::for('customer-api', fn (Request $request): Limit => Limit::perMinute(120)
+            ->by('customer-api:' . ($request->user()?->getAuthIdentifier() ?? ClientIp::of($request))));
 
         // Semua endpoint memakai Bearer token kecuali yang ditandai @unauthenticated.
         Scramble::configure()->withDocumentTransformers(function (OpenApi $openApi): void {

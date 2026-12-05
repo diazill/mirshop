@@ -11,10 +11,13 @@ class PersonalAccessToken extends SanctumToken
 {
     use Auditable;
 
-    /** Hanya pencabutan/logout yang dicatat; last_used_at berubah di setiap request. */
+    /**
+     * Hanya pencabutan/logout token staf yang dicatat; last_used_at berubah di setiap request.
+     * Logout pelanggan toko online tidak dicatat (sering dan bukan aksi staf).
+     */
     public function auditEvents(): array
     {
-        return ['deleted'];
+        return $this->tokenable_type === (new User())->getMorphClass() ? ['deleted'] : [];
     }
 
     public function auditedFields(): array

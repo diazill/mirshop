@@ -4,7 +4,11 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BarcodeController;
 use App\Http\Controllers\Api\V1\CatalogController;
+use App\Http\Controllers\Api\V1\CustomerAddressController;
+use App\Http\Controllers\Api\V1\CustomerAuthController;
+use App\Http\Controllers\Api\V1\CustomerCartController;
 use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\CustomerProfileController;
 use App\Http\Controllers\Api\V1\PosTransactionController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductImageController;
@@ -27,6 +31,48 @@ Route::prefix('v1')->group(function () {
 
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:5,1');
+
+    // Akun pelanggan toko online (token CustomerAccount; route staf menolak token ini, dan sebaliknya).
+    Route::prefix('customer')->group(function () {
+        Route::middleware('throttle:customer-auth')->group(function () {
+            Route::post('/register', [CustomerAuthController::class, 'register']);
+            Route::post('/login', [CustomerAuthController::class, 'login']);
+            Route::post('/auth/google', [CustomerAuthController::class, 'google']);
+            Route::post('/otp/request', [CustomerAuthController::class, 'otpRequest']);
+            Route::post('/otp/verify', [CustomerAuthController::class, 'otpVerify']);
+            Route::post('/email/verify', [CustomerAuthController::class, 'verifyEmail']);
+            Route::post('/password/reset', [CustomerAuthController::class, 'resetPassword']);
+        });
+
+        Route::post('/password/forgot', [CustomerAuthController::class, 'forgotPassword'])
+            ->middleware('throttle:customer-forgot');
+
+        Route::middleware(['auth:sanctum', 'customer', 'throttle:customer-api'])->group(function () {
+            Route::post('/logout', [CustomerAuthController::class, 'logout']);
+            Route::post('/email/resend', [CustomerAuthController::class, 'resendVerification']);
+
+            Route::get('/me', [CustomerProfileController::class, 'show']);
+            Route::patch('/me', [CustomerProfileController::class, 'update']);
+            Route::delete('/me', [CustomerProfileController::class, 'destroy'])->middleware('throttle:customer-auth');
+            Route::post('/me/delete-otp', [CustomerProfileController::class, 'requestDeleteOtp']);
+            Route::post('/me/google', [CustomerProfileController::class, 'linkGoogle'])->middleware('throttle:customer-auth');
+            Route::delete('/me/google', [CustomerProfileController::class, 'unlinkGoogle']);
+            Route::post('/me/phone/request', [CustomerProfileController::class, 'requestPhone']);
+            Route::post('/me/phone/verify', [CustomerProfileController::class, 'verifyPhone'])->middleware('throttle:customer-auth');
+            Route::put('/me/email', [CustomerProfileController::class, 'updateEmail'])->middleware('throttle:customer-auth');
+            Route::put('/me/password', [CustomerProfileController::class, 'updatePassword'])->middleware('throttle:customer-auth');
+
+            Route::get('/addresses', [CustomerAddressController::class, 'index']);
+            Route::post('/addresses', [CustomerAddressController::class, 'store']);
+            Route::patch('/addresses/{address}', [CustomerAddressController::class, 'update'])->whereNumber('address');
+            Route::delete('/addresses/{address}', [CustomerAddressController::class, 'destroy'])->whereNumber('address');
+            Route::post('/addresses/{address}/default', [CustomerAddressController::class, 'setDefault'])->whereNumber('address');
+
+            Route::get('/cart', [CustomerCartController::class, 'show']);
+            Route::put('/cart', [CustomerCartController::class, 'replace']);
+            Route::post('/cart/merge', [CustomerCartController::class, 'merge']);
+        });
+    });
 
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/me', [AuthController::class, 'me']);

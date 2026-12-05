@@ -110,6 +110,12 @@ class Customer extends Model
         return $this->hasMany(Transaction::class);
     }
 
+    /** Akun toko online yang ditautkan admin ke pelanggan ini. */
+    public function onlineAccounts(): HasMany
+    {
+        return $this->hasMany(CustomerAccount::class);
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

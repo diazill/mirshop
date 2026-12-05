@@ -24,6 +24,12 @@ abstract class BusinessException extends RuntimeException
         return 422;
     }
 
+    /** @return array<string, string> header tambahan, mis. Retry-After */
+    public function headers(): array
+    {
+        return [];
+    }
+
     public function render(Request $request): JsonResponse|false
     {
         if (! $request->expectsJson() && ! $request->is('api/*')) {
@@ -34,6 +40,6 @@ abstract class BusinessException extends RuntimeException
             'code' => $this->errorCode(),
             'message' => $this->getMessage(),
             'details' => $this->details(),
-        ], $this->status());
+        ], $this->status(), $this->headers());
     }
 }

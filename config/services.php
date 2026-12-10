@@ -44,6 +44,12 @@ return [
         'driver' => env('WHATSAPP_DRIVER', 'log'),
     ],
 
+    // Rilis aplikasi HP dari GitHub Releases: webhook (secret wajib sama dengan di GitHub) dan repo yang dicatat.
+    'github' => [
+        'webhook_secret' => env('GITHUB_WEBHOOK_SECRET'),
+        'kasir_repo' => env('GITHUB_KASIR_REPO', 'diazill/mir-kasir'),
+    ],
+
     'resend' => [
         'key' => env('RESEND_KEY'),
     ],

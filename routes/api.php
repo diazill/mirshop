@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\AppReleaseController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BarcodeController;
 use App\Http\Controllers\Api\V1\CatalogController;
@@ -9,6 +10,7 @@ use App\Http\Controllers\Api\V1\CustomerAuthController;
 use App\Http\Controllers\Api\V1\CustomerCartController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerProfileController;
+use App\Http\Controllers\Api\V1\GitHubWebhookController;
 use App\Http\Controllers\Api\V1\PosTransactionController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductImageController;
@@ -31,6 +33,10 @@ Route::prefix('v1')->group(function () {
 
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:5,1');
+
+    // Webhook GitHub (rilis aplikasi kasir): tanpa login, wajib tanda tangan X-Hub-Signature-256.
+    Route::post('/webhooks/github', GitHubWebhookController::class)
+        ->middleware('throttle:30,1');
 
     // Akun pelanggan toko online (token CustomerAccount; route staf menolak token ini, dan sebaliknya).
     Route::prefix('customer')->group(function () {
@@ -83,6 +89,10 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/store', [StoreController::class, 'show'])
             ->middleware('role:owner,admin,kasir,gudang');
+
+        // Versi terbaru aplikasi HP ("Versi baru tersedia"). Tidak perlu kode perangkat.
+        Route::get('/app/kasir/latest', [AppReleaseController::class, 'kasirLatest'])
+            ->middleware(['role:owner,admin,kasir,gudang', 'throttle:30,1']);
 
         // Pelanggan (Mode Kasir).
         Route::middleware('role:owner,admin,kasir')->group(function () {

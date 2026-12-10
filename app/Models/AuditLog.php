@@ -43,6 +43,7 @@ class AuditLog extends Model
         'store_hours' => 'Jam buka & libur',
         'customer' => 'Pelanggan',
         'customer_account' => 'Akun toko online',
+        'app_release' => 'Rilis aplikasi HP',
     ];
 
     protected $guarded = ['id'];

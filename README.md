@@ -36,7 +36,11 @@ Aplikasi lain tidak boleh terhubung langsung ke database. Semua akses data lewat
 **Akun pelanggan toko online**
 - Daftar dan masuk dengan email + kata sandi, akun Google, atau nomor HP + OTP WhatsApp; satu akun bisa memakai beberapa cara masuk sekaligus.
 - Profil, buku alamat (maks. 10), keranjang tersimpan di akun, hapus akun.
-- Terpisah dari staf (`users`) dan Pelanggan toko (`customers`). Admin menautkan akun ke Pelanggan toko, menonaktifkan, atau mengirim tautan reset kata sandi dari menu **Penjualan → Akun toko online**.
+- Terpisah dari staf (`users`) dan Pelanggan toko (`customers`). Akun yang nomor HP-nya sudah diverifikasi OTP otomatis tertaut ke Pelanggan toko dengan nomor yang sama (bila Pelanggan itu aktif dan belum tertaut ke akun lain). Selebihnya admin menautkan manual, menonaktifkan, atau mengirim tautan reset kata sandi dari menu **Penjualan → Akun toko online**.
+
+**Rilis aplikasi HP (MIR Kasir)**
+- Setiap rilis GitHub (`vX.Y.Z`) tercatat otomatis lewat webhook. Owner/admin mengunduh APK di **Pengaturan → Aplikasi Kasir**; owner bisa menyembunyikan rilis bermasalah. APK tidak disimpan di dashboard: unduhan memakai link aset GitHub.
+- Aplikasi menampilkan "Versi baru tersedia" dari `GET /app/kasir/latest`.
 
 **Keamanan**
 - Audit log (khusus owner): login dashboard dan aplikasi HP (berhasil/gagal beserta alasannya), perubahan harga, HPP, satuan, pengguna, perangkat, token, dan pengaturan toko. Password dan token tidak pernah dicatat. Disimpan 2 tahun.
@@ -93,6 +97,8 @@ Variabel penting di `.env` (isi sesuai lingkungan masing-masing; **jangan pernah
 | `GOOGLE_CLIENT_ID` | OAuth Client ID Google untuk login Google pelanggan. Kosong = login Google mati (503 `GOOGLE_BELUM_TERSEDIA`) |
 | `WHATSAPP_DRIVER` | Pengirim OTP WhatsApp. `log` hanya untuk lokal (kode ditulis ke log, ditolak di produksi). Layanan produksi belum dipilih: OTP menjawab 503 `OTP_BELUM_TERSEDIA` |
 | `MAIL_*` | SMTP untuk email verifikasi dan reset kata sandi pelanggan |
+| `GITHUB_WEBHOOK_SECRET` | Secret webhook GitHub untuk rilis aplikasi kasir (teks acak panjang, sama dengan di GitHub). Kosong = semua kiriman webhook ditolak |
+| `GITHUB_KASIR_REPO` | Repo GitHub aplikasi kasir, default `diazill/mir-kasir` |
 
 Zona waktu aplikasi tetap UTC. Zona waktu toko (WIB/WITA/WIT) diatur owner di **Pengaturan → Pengaturan Toko**.
 
@@ -116,6 +122,8 @@ Semua endpoint di bawah prefix `/api/v1`. Dokumentasi lengkap (Scramble) tersedi
 | Pelanggan | `GET/POST /customers`, `GET /customers/{id}` | Owner, admin, kasir |
 | Sinkron HP | `GET /sync/catalog`, `POST /sync/transactions` | Token dari perangkat terdaftar |
 | Gudang | `GET /products/{id}/edit`, `PATCH /products/{id}`, `PUT /product-units/{id}/prices`, `PUT /product-units/{id}/barcode`, `POST /stock/opname`, `POST /stock/adjust`, `POST /products/{id}/images` | Owner, admin, gudang (aktif/nonaktif barang: owner, admin) |
+| Aplikasi HP | `GET /app/kasir/latest` | Owner, admin, kasir, gudang |
+| Webhook | `POST /webhooks/github` | GitHub (wajib tanda tangan `X-Hub-Signature-256`) |
 | Akun pelanggan: masuk | `POST /customer/register`, `/customer/login`, `/customer/auth/google`, `/customer/otp/request`, `/customer/otp/verify`, `/customer/email/verify`, `/customer/password/forgot`, `/customer/password/reset` | Publik (dibatasi per pengunjung) |
 | Akun pelanggan | `GET/PATCH/DELETE /customer/me`, `POST /customer/logout`, `POST /customer/email/resend`, `POST/DELETE /customer/me/google`, `POST /customer/me/phone/request`, `POST /customer/me/phone/verify`, `PUT /customer/me/email`, `PUT /customer/me/password`, `POST /customer/me/delete-otp`, `/customer/addresses…`, `GET/PUT /customer/cart`, `POST /customer/cart/merge` | Token akun pelanggan (token staf ditolak, begitu juga sebaliknya) |
 
@@ -133,6 +141,7 @@ Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok) wajib membawa
 |---|---|
 | `php artisan stock:verify [--product=ID]` | Cek apakah stok produk cocok dengan riwayat mutasinya |
 | `php artisan users:assign-role <email> <role>` | Ubah peran user (`owner`, `admin`, `kasir`, `gudang`) |
+| `php artisan app-releases:sync` | Ambil 30 rilis terakhir aplikasi kasir dari GitHub (cadangan bila webhook terlewat) |
 | `php artisan customer-accounts:test [email] [--password=] [--phone=] [--name=] [--no-token]` | Buat atau perbarui akun toko online untuk dites sendiri (email dan HP langsung terverifikasi), lalu cetak token Bearer. Kata sandi acak bila tidak diisi |
 
 ## Struktur kode
@@ -159,7 +168,7 @@ Aturan utama: stok hanya berubah lewat `StockService` (selalu tercatat di riwaya
 1. `git pull`
 2. `composer install --no-dev --optimize-autoloader`
 3. `php artisan migrate --force`
-4. `php artisan optimize`
+4. `php artisan optimize:clear && php artisan optimize` (bersihkan dulu, supaya route dan menu baru terbaca)
 5. `npm ci && npm run build` bila ada perubahan aset
 
 Pastikan `APP_ENV=production` dan `APP_DEBUG=false` di server.

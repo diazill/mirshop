@@ -201,6 +201,8 @@ class CustomerAuthController extends Controller
             }
         });
 
+        $this->accounts->linkCustomerByVerifiedPhone($account);
+
         return response()->json(['data' => $this->accounts->issueToken($account, $isNew)], $isNew ? 201 : 200);
     }
 

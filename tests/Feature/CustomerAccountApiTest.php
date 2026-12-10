@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Notifications\CustomerResetPassword;
 use App\Notifications\CustomerVerifyEmail;
+use App\Services\CustomerAuth\CustomerAccountService;
 use App\Services\CustomerAuth\GoogleTokenVerifier;
 use App\Services\CustomerAuth\WhatsAppSender;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -386,6 +387,44 @@ class CustomerAccountApiTest extends TestCase
             ->assertJsonPath('data.is_new', false);
 
         $this->assertSame(1, CustomerAccount::query()->count());
+    }
+
+    public function test_verified_phone_links_account_to_store_customer_with_same_number(): void
+    {
+        $customer = Customer::query()->create(['name' => 'Pak Darto', 'phone' => '0812-3456-7890']);
+
+        // Login OTP dengan nomor Pelanggan toko: akun baru langsung tertaut.
+        $this->postJson('/api/v1/customer/otp/request', ['phone' => '081234567890', 'purpose' => 'login'])->assertOk();
+        $this->postJson('/api/v1/customer/otp/verify', ['phone' => '081234567890', 'code' => $this->whatsapp->lastCode(), 'name' => 'Darto'])
+            ->assertCreated()
+            ->assertJsonPath('data.account.is_member', true);
+        $this->assertSame($customer->id, CustomerAccount::query()->where('phone', '6281234567890')->value('customer_id'));
+
+        // Pelanggan yang sudah ditautkan admin ke akun lain tidak ditautkan lagi.
+        $budi = Customer::query()->create(['name' => 'Pak Budi', 'phone' => '081377778888']);
+        $this->account(['email' => 'budi@example.com'])->forceFill(['customer_id' => $budi->id])->save();
+        $budiPhone = $this->account(['phone' => '6281377778888', 'phone_verified_at' => now()]);
+        $this->assertFalse(app(CustomerAccountService::class)->linkCustomerByVerifiedPhone($budiPhone));
+        $this->assertNull($budiPhone->fresh()->customer_id);
+
+        // Pelanggan nonaktif tidak ditautkan.
+        $inactive = Customer::query()->create(['name' => 'Bu Sri', 'phone' => '081311112222', 'is_active' => false]);
+        $sri = $this->account(['phone' => '6281311112222', 'phone_verified_at' => now()]);
+        $this->assertFalse(app(CustomerAccountService::class)->linkCustomerByVerifiedPhone($sri));
+        $this->assertNull($sri->fresh()->customer_id);
+
+        // Nomor belum terverifikasi tidak ditautkan; setelah diverifikasi lewat profil, tertaut.
+        $inactive->update(['is_active' => true]);
+        $sri->update(['phone_verified_at' => null]);
+        $this->assertFalse(app(CustomerAccountService::class)->linkCustomerByVerifiedPhone($sri));
+
+        $token = $sri->createToken(CustomerAccount::TOKEN_NAME)->plainTextToken;
+        $this->travel(2)->minutes();
+        $this->withToken($token)->postJson('/api/v1/customer/me/phone/request', ['phone' => '081311112222'])->assertOk();
+        $this->withToken($token)->postJson('/api/v1/customer/me/phone/verify', ['phone' => '081311112222', 'code' => $this->whatsapp->lastCode()])
+            ->assertOk()
+            ->assertJsonPath('data.is_member', true);
+        $this->assertSame($inactive->id, $sri->fresh()->customer_id);
     }
 
     public function test_otp_wrong_code_attempts_expiry_and_replacement(): void

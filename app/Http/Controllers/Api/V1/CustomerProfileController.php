@@ -136,6 +136,8 @@ class CustomerProfileController extends Controller
             throw CustomerAccountException::phoneTaken();
         }
 
+        $this->accounts->linkCustomerByVerifiedPhone($account);
+
         return $this->account($account);
     }
 

@@ -59,6 +59,7 @@ class AuditLogResource extends Resource
                 Tables\Columns\TextColumn::make('created_at')->label('Waktu')->dateTime('d M Y H:i:s')->sortable(),
                 Tables\Columns\TextColumn::make('user.name')
                     ->label('Oleh')
+                    ->default(fn (AuditLog $record): ?string => $record->context['oleh'] ?? null) // mis. "GitHub" dari webhook
                     ->placeholder('Tamu / sistem')
                     ->searchable(),
                 Tables\Columns\TextColumn::make('action')
@@ -109,7 +110,10 @@ class AuditLogResource extends Resource
         return $infolist->schema([
             Infolists\Components\Section::make()->columns(3)->schema([
                 Infolists\Components\TextEntry::make('created_at')->label('Waktu')->dateTime('d M Y H:i:s'),
-                Infolists\Components\TextEntry::make('user.name')->label('Oleh')->placeholder('Tamu / sistem'),
+                Infolists\Components\TextEntry::make('user.name')
+                    ->label('Oleh')
+                    ->default(fn (AuditLog $record): ?string => $record->context['oleh'] ?? null)
+                    ->placeholder('Tamu / sistem'),
                 Infolists\Components\TextEntry::make('action')->label('Aksi')->formatStateUsing(fn (AuditLog $record): string => $record->actionLabel()),
                 Infolists\Components\TextEntry::make('subject_label')
                     ->label('Data')

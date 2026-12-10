@@ -86,6 +86,10 @@ class CreateTestCustomerAccount extends Command
         $account->save();
 
         $this->info(($isNew ? 'Akun tes dibuat' : 'Akun tes diperbarui') . " (id {$account->id}).");
+
+        if ($accounts->linkCustomerByVerifiedPhone($account)) {
+            $this->info("Nomor HP cocok dengan Pelanggan toko #{$account->customer_id}: akun ditautkan otomatis.");
+        }
         $this->table(['Kolom', 'Nilai'], array_filter([
             ['Email', $account->email],
             ['Kata sandi', $password],

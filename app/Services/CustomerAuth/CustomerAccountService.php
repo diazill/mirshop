@@ -3,6 +3,7 @@
 namespace App\Services\CustomerAuth;
 
 use App\Exceptions\CustomerAccountException;
+use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Notifications\CustomerVerifyEmail;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -113,6 +114,28 @@ class CustomerAccountService
         if ($account->loginMethodCount() < 1) {
             throw CustomerAccountException::lastLoginMethod();
         }
+    }
+
+    /**
+     * Tautkan otomatis ke Pelanggan toko yang nomor HP-nya sama dengan nomor akun yang sudah terverifikasi OTP.
+     * Hanya bila akun belum tertaut, Pelanggan itu aktif, dan belum tertaut ke akun online lain; selain itu admin
+     * menautkan manual. Nomor Pelanggan unik, jadi paling banyak satu yang cocok. Tercatat di audit log (customer_id).
+     */
+    public function linkCustomerByVerifiedPhone(CustomerAccount $account): bool
+    {
+        if ($account->customer_id !== null || $account->phone === null || $account->phone_verified_at === null) {
+            return false;
+        }
+
+        $customer = Customer::findByPhone($account->phone);
+
+        if (! $customer || ! $customer->is_active || $customer->onlineAccounts()->whereKeyNot($account->id)->exists()) {
+            return false;
+        }
+
+        $account->forceFill(['customer_id' => $customer->id])->save();
+
+        return true;
     }
 
     /** Cabut semua token akun, kecuali (opsional) token yang sedang dipakai. */

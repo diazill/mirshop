@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Akun pelanggan toko online (tahap 3), terpisah dari users (staf) dan customers (pelanggan toko dari kasir).
  * - customer_accounts: login lewat email + kata sandi, Google, atau nomor HP + OTP WhatsApp.
- *   customer_id hanya diisi admin dari dashboard (menautkan ke Pelanggan toko).
+ *   customer_id diisi admin dari dashboard, atau otomatis bila nomor HP terverifikasi sama dengan Pelanggan toko.
  * - customer_addresses: buku alamat, maksimal 10 per akun.
  * - customer_cart_items: keranjang tersimpan, satu baris per (akun, produk). Harga tidak disimpan.
  * - customer_otps: kode OTP dalam bentuk hash, berlaku 5 menit, maksimal 5 percobaan.

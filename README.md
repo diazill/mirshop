@@ -38,6 +38,14 @@ Aplikasi lain tidak boleh terhubung langsung ke database. Semua akses data lewat
 - Profil, buku alamat (maks. 10), keranjang tersimpan di akun, hapus akun.
 - Terpisah dari staf (`users`) dan Pelanggan toko (`customers`). Akun yang nomor HP-nya sudah diverifikasi OTP otomatis tertaut ke Pelanggan toko dengan nomor yang sama (bila Pelanggan itu aktif dan belum tertaut ke akun lain). Selebihnya admin menautkan manual, menonaktifkan, atau mengirim tautan reset kata sandi dari menu **Penjualan → Akun toko online**.
 
+**Pesanan online**
+- Checkout dari akun toko online: diantar (area dan ongkir diatur owner) atau ambil di toko; bayar transfer, QRIS, atau bayar di tempat. Harga dan ongkir dihitung server lalu disalin ke pesanan.
+- Alur status: menunggu pembayaran → (bukti bayar diunggah) menunggu verifikasi → diproses → dikirim / siap diambil → selesai, atau dibatalkan. Bayar di tempat: menunggu konfirmasi → diproses. Riwayat status lengkap.
+- Stok dicek saat checkout dan baru dikurangi saat pesanan diproses; pesanan yang dibatalkan setelah diproses mengembalikan stoknya. Pesanan transfer/QRIS tanpa bukti dibatalkan otomatis setelah batas waktu bayar.
+- Pesanan pertama yang diproses menautkan akun ke Pelanggan toko (atau membuat Pelanggan baru). Nomor HP yang belum diverifikasi tidak dipakai untuk menautkan ke Pelanggan yang sudah ada.
+- Dashboard: menu **Penjualan → Pesanan online** (verifikasi bukti bayar, proses, kirim, batal, catatan internal, cetak faktur), notifikasi lonceng untuk pesanan baru dan bukti bayar masuk. Pengaturan di **Pengaturan → Pengaturan Toko** (terima pesanan, cara bayar, rekening, QRIS, batas bayar, minimal belanja) dan **Pengaturan → Area antar**.
+- Email ke pembeli (bila emailnya terverifikasi) saat status pesanan berubah.
+
 **Rilis aplikasi HP (MIR Kasir)**
 - Setiap rilis GitHub (`vX.Y.Z`) tercatat otomatis lewat webhook. Owner/admin mengunduh APK di **Pengaturan → Aplikasi Kasir**; owner bisa menyembunyikan rilis bermasalah. APK tidak disimpan di dashboard: unduhan memakai link aset GitHub.
 - Aplikasi menampilkan "Versi baru tersedia" dari `GET /app/kasir/latest`.
@@ -99,6 +107,7 @@ Variabel penting di `.env` (isi sesuai lingkungan masing-masing; **jangan pernah
 | `MAIL_*` | SMTP untuk email verifikasi dan reset kata sandi pelanggan |
 | `GITHUB_WEBHOOK_SECRET` | Secret webhook GitHub untuk rilis aplikasi kasir (teks acak panjang, sama dengan di GitHub). Kosong = semua kiriman webhook ditolak |
 | `GITHUB_KASIR_REPO` | Repo GitHub aplikasi kasir, default `diazill/mir-kasir` |
+| `ORDER_PROOF_DISK` | Disk penyimpanan bukti bayar pesanan online, default `local` (privat, `storage/app/private`). Jangan pakai disk publik |
 
 Zona waktu aplikasi tetap UTC. Zona waktu toko (WIB/WITA/WIT) diatur owner di **Pengaturan → Pengaturan Toko**.
 
@@ -123,6 +132,7 @@ Semua endpoint di bawah prefix `/api/v1`. Dokumentasi lengkap (Scramble) tersedi
 | Sinkron HP | `GET /sync/catalog`, `POST /sync/transactions` | Token dari perangkat terdaftar |
 | Gudang | `GET /products/{id}/edit`, `PATCH /products/{id}`, `PUT /product-units/{id}/prices`, `PUT /product-units/{id}/barcode`, `POST /stock/opname`, `POST /stock/adjust`, `POST /products/{id}/images` | Owner, admin, gudang (aktif/nonaktif barang: owner, admin) |
 | Aplikasi HP | `GET /app/kasir/latest` | Owner, admin, kasir, gudang |
+| Akun pelanggan: pesanan | `GET /customer/checkout/options`, `POST /customer/checkout/preview`, `GET/POST /customer/orders`, `GET /customer/orders/{id}`, `POST/GET /customer/orders/{id}/payment-proof`, `POST /customer/orders/{id}/cancel` | Token akun pelanggan. Buat pesanan wajib `Idempotency-Key` |
 | Webhook | `POST /webhooks/github` | GitHub (wajib tanda tangan `X-Hub-Signature-256`) |
 | Akun pelanggan: masuk | `POST /customer/register`, `/customer/login`, `/customer/auth/google`, `/customer/otp/request`, `/customer/otp/verify`, `/customer/email/verify`, `/customer/password/forgot`, `/customer/password/reset` | Publik (dibatasi per pengunjung) |
 | Akun pelanggan | `GET/PATCH/DELETE /customer/me`, `POST /customer/logout`, `POST /customer/email/resend`, `POST/DELETE /customer/me/google`, `POST /customer/me/phone/request`, `POST /customer/me/phone/verify`, `PUT /customer/me/email`, `PUT /customer/me/password`, `POST /customer/me/delete-otp`, `/customer/addresses…`, `GET/PUT /customer/cart`, `POST /customer/cart/merge` | Token akun pelanggan (token staf ditolak, begitu juga sebaliknya) |
@@ -133,7 +143,7 @@ Format error:
 { "code": "STOK_TIDAK_CUKUP", "message": "…", "details": { } }
 ```
 
-Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok) wajib membawa header `Idempotency-Key` (UUID unik per kiriman).
+Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok, pesanan online) wajib membawa header `Idempotency-Key` (UUID unik per kiriman).
 
 ## Perintah artisan
 
@@ -141,6 +151,7 @@ Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok) wajib membawa
 |---|---|
 | `php artisan stock:verify [--product=ID]` | Cek apakah stok produk cocok dengan riwayat mutasinya |
 | `php artisan users:assign-role <email> <role>` | Ubah peran user (`owner`, `admin`, `kasir`, `gudang`) |
+| `php artisan orders:cancel-overdue` | Batalkan pesanan online transfer/QRIS yang lewat batas bayar tanpa bukti (terjadwal tiap 15 menit) |
 | `php artisan app-releases:sync` | Ambil 30 rilis terakhir aplikasi kasir dari GitHub (cadangan bila webhook terlewat) |
 | `php artisan customer-accounts:test [email] [--password=] [--phone=] [--name=] [--no-token]` | Buat atau perbarui akun toko online untuk dites sendiri (email dan HP langsung terverifikasi), lalu cetak token Bearer. Kata sandi acak bila tidak diisi |
 
@@ -155,7 +166,7 @@ app/
   Http/Middleware/     User aktif, peran, perangkat terdaftar
   Models/
   Services/            Logika bisnis: StockService, PurchaseService,
-                       TransactionService, PricingService, CustomerService, …
+                       TransactionService, OrderService, PricingService, CustomerService, …
   Support/             Helper (format rupiah, URL foto, profil toko)
 database/migrations/
 tests/Feature/         Tes alur bisnis dan API
@@ -173,7 +184,7 @@ Aturan utama: stok hanya berubah lewat `StockService` (selalu tercatat di riwaya
 
 Pastikan `APP_ENV=production` dan `APP_DEBUG=false` di server.
 
-Tugas terjadwal (pembersihan audit log lama) butuh satu baris cron di server:
+Tugas terjadwal (pembersihan audit log lama, pembatalan otomatis pesanan online yang tidak dibayar) butuh satu baris cron di server:
 
 ```
 * * * * * cd /path/ke/proyek && php artisan schedule:run >> /dev/null 2>&1

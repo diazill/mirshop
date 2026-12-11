@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\CustomerAddressController;
 use App\Http\Controllers\Api\V1\CustomerAuthController;
 use App\Http\Controllers\Api\V1\CustomerCartController;
 use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\CustomerOrderController;
 use App\Http\Controllers\Api\V1\CustomerProfileController;
 use App\Http\Controllers\Api\V1\GitHubWebhookController;
 use App\Http\Controllers\Api\V1\PosTransactionController;
@@ -77,6 +78,15 @@ Route::prefix('v1')->group(function () {
             Route::get('/cart', [CustomerCartController::class, 'show']);
             Route::put('/cart', [CustomerCartController::class, 'replace']);
             Route::post('/cart/merge', [CustomerCartController::class, 'merge']);
+
+            Route::get('/checkout/options', [CustomerOrderController::class, 'options']);
+            Route::post('/checkout/preview', [CustomerOrderController::class, 'preview']);
+            Route::get('/orders', [CustomerOrderController::class, 'index']);
+            Route::post('/orders', [CustomerOrderController::class, 'store'])->middleware('throttle:customer-order');
+            Route::get('/orders/{order}', [CustomerOrderController::class, 'show'])->whereNumber('order');
+            Route::post('/orders/{order}/payment-proof', [CustomerOrderController::class, 'uploadProof'])->whereNumber('order')->middleware('throttle:customer-order');
+            Route::get('/orders/{order}/payment-proof', [CustomerOrderController::class, 'proof'])->whereNumber('order');
+            Route::post('/orders/{order}/cancel', [CustomerOrderController::class, 'cancel'])->whereNumber('order');
         });
     });
 

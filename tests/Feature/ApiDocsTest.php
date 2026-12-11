@@ -34,7 +34,7 @@ class ApiDocsTest extends TestCase
         $this->assertSame(
             ['Login', 'Katalog publik', 'Kasir (POS)', 'Pelanggan', 'Sinkron HP offline', 'Gudang',
                 'Akun pelanggan: masuk', 'Akun pelanggan: profil', 'Akun pelanggan: alamat', 'Akun pelanggan: keranjang',
-                'Aplikasi HP'],
+                'Akun pelanggan: pesanan', 'Aplikasi HP'],
             array_column($spec['tags'], 'name'),
         );
         $this->assertArrayHasKey('/v1/pos/transactions', $spec['paths']);
@@ -43,6 +43,12 @@ class ApiDocsTest extends TestCase
         $this->assertArrayHasKey('/v1/store', $spec['paths']);
         $this->assertArrayHasKey('/v1/sync/transactions', $spec['paths']);
         $this->assertArrayHasKey('/v1/app/kasir/latest', $spec['paths']);
+        $this->assertArrayHasKey('/v1/customer/orders', $spec['paths']);
+        $this->assertArrayHasKey('/v1/customer/checkout/preview', $spec['paths']);
+        $this->assertContains(
+            'Idempotency-Key',
+            array_column($spec['paths']['/v1/customer/orders']['post']['parameters'], 'name'),
+        );
         $this->assertArrayNotHasKey('/v1/webhooks/github', $spec['paths']);
         $this->assertSame([], $spec['paths']['/v1/products']['get']['security']);
         $this->assertContains(

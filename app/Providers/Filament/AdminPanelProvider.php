@@ -32,6 +32,16 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Amber,
             ])
+            // Lonceng notifikasi: pesanan online baru dan bukti bayar masuk (dicek tiap 30 detik).
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s')
+            // Faktur cetak dan bukti bayar pesanan online (butuh login panel).
+            ->authenticatedRoutes(function (): void {
+                \Illuminate\Support\Facades\Route::get('/cetak/pesanan/{order}/faktur', [\App\Http\Controllers\OrderDocumentController::class, 'invoice'])
+                    ->name('orders.invoice');
+                \Illuminate\Support\Facades\Route::get('/cetak/pesanan/{order}/bukti-bayar', [\App\Http\Controllers\OrderDocumentController::class, 'proof'])
+                    ->name('orders.proof');
+            })
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->navigationItems([
                 // Dokumentasi API dari Scramble (/docs/api), dibatasi gate viewApiDocs.

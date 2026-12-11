@@ -43,6 +43,12 @@ final class StorefrontLinks
         return hash_hmac('sha256', "customer-email-verify|{$id}|{$hash}|{$expires}", (string) config('app.key'));
     }
 
+    /** Halaman detail pesanan di toko online (pembeli harus masuk). */
+    public static function order(\App\Models\Order $order): string
+    {
+        return self::base() . '/akun/pesanan/' . $order->id;
+    }
+
     public static function passwordReset(string $token, string $email): string
     {
         return self::base() . '/akun/reset-sandi?' . http_build_query(['token' => $token, 'email' => $email]);

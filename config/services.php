@@ -33,6 +33,11 @@ return [
         'url' => env('STOREFRONT_URL', 'https://www.mirpakanternak.store'),
     ],
 
+    // Pesanan online: bukti bayar disimpan privat (bukan disk publik), dibaca lewat API/dashboard yang memeriksa akses.
+    'orders' => [
+        'proof_disk' => env('ORDER_PROOF_DISK', 'local'),
+    ],
+
     // Login Google akun toko online: id_token dari Google Sign-In harus ber-`aud` client ID ini. Kosong = fitur mati.
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),

@@ -44,6 +44,8 @@ class AuditLog extends Model
         'customer' => 'Pelanggan',
         'customer_account' => 'Akun toko online',
         'app_release' => 'Rilis aplikasi HP',
+        'delivery_area' => 'Area antar',
+        'order' => 'Pesanan online',
     ];
 
     protected $guarded = ['id'];

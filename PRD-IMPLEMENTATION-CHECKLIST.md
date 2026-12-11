@@ -2,25 +2,23 @@
 
 Dokumen ini adalah penyesuaian PRD pada kondisi proyek yang ada saat ini di repositori ini. Tujuannya adalah memetakan fitur yang sudah ada, yang masih parsial, dan yang belum dibuat berdasarkan PRD.
 
-Status umum proyek:
-- Status: `fondasi awal` / `sebagian siap`; audit database selesai, fondasi auth/API mulai diimplementasikan.
-- Repositori saat ini sudah memiliki aplikasi Laravel + Filament dengan model dan migrasi dasar.
-- Fitur admin master data sudah mulai dibangun, tetapi belum memenuhi banyak kebutuhan PRD seperti API, peran, stok atomik, pesanan online, kasir, dan pembayaran.
+Status umum proyek (diperbarui 2026-12-11):
+- Backend inti sudah berjalan: API v1 (kasir, gudang, sinkron offline, katalog publik, akun pelanggan, pesanan online), stok atomik, peran, audit log.
+- Yang belum: dashboard laporan, retur, harga langganan/bon (ditunda owner), izin per fitur, dan kebutuhan produksi (WhatsApp OTP, SMTP, backup).
 
 ## 1. Ringkasan status
 
 | Area | Status | Catatan |
 |---|---|---|
-| Laravel + Filament foundation | ✅ Sudah ada | Aplikasi bisa dijalankan sebagai admin panel Laravel + Filament |
-| Master data dasar | ✅ Sudah ada | Brand, category, product, supplier, user |
-| Struktur transaksi dasar | ✅ Sudah ada | `transactions`, `transaction_items`, `purchases`, `purchase_items` |
-| Inventory base | ✅ Sudah ada | `inventory_movements` dan stok dasar tersedia |
-| API Laravel | 🟡 Fondasi | API v1 mulai disiapkan untuk login token, profil, dan logout; endpoint bisnis belum ada |
-| Peran/izin role-based access | 🟡 Fondasi | Role owner/admin/kasir/gudang dan pembatasan panel dasar disiapkan; izin per fitur belum lengkap |
-| Order / payment flow | ❌ Belum ada | Tidak ada service/order lifecycle |
-| POS & kasir workflow | ❌ Belum ada | Belum ada transaksi POS yang sesuai PRD |
-| Customer / receivable / subscription | ❌ Belum ada | Belum ada modul yang sesuai |
-| Dashboard laporan & analytics | ❌ Belum ada | Belum ada dashboard PRD |
+| Laravel + Filament foundation | ✅ Sudah ada | Panel admin, API v1, dokumentasi API (Scramble) |
+| Master data dasar | ✅ Sudah ada | Brand, kategori, produk (satuan + harga per satuan), pemasok, pengguna |
+| Stok | ✅ Sudah ada | `StockService` atomik, mutasi tidak bisa diubah, koreksi, opname |
+| API Laravel | ✅ Sudah ada | Kasir, gudang, sinkron offline, katalog publik, akun pelanggan, pesanan online |
+| Peran/izin role-based access | 🟡 Sebagian | Peran owner/admin/kasir/gudang; izin per fitur belum |
+| Pesanan online / pembayaran | ✅ Sudah ada | Checkout, bukti bayar, verifikasi, status, faktur, batal otomatis. Payment gateway belum |
+| POS & kasir workflow | ✅ Sudah ada | Nota online + offline, pembatalan owner. Retur belum |
+| Pelanggan | 🟡 Sebagian | Pelanggan toko + akun toko online. Harga langganan dan bon ditunda owner |
+| Dashboard laporan & analytics | ❌ Belum ada | Penjualan per kanal, terlaris, stok rendah, pesanan menunggu |
 
 ## 2. Bukti implementasi yang sudah ada
 
@@ -148,14 +146,14 @@ Fondasi yang dibuat setelah audit:
 - [ ] Integrasi ke modul pembelian dan laporan. Modul pembelian selesai, laporan belum
 
 ### 3.5 ADM-05: Pesanan online
-- [ ] Daftar pesanan online
-- [ ] Filter status pesanan
-- [ ] Ubah status pesanan sesuai flow PRD
-- [ ] Verifikasi bukti transfer
-- [ ] Catatan internal
-- [ ] Cetak/unduh faktur
-- [ ] Riwayat status penuh
-- [ ] Notifikasi ke customer/admin
+- [x] Daftar pesanan online (menu Penjualan → Pesanan online, tab "Perlu tindakan", badge jumlah di menu)
+- [x] Filter status pesanan (tab per status, filter cara bayar/terima/tanggal)
+- [x] Ubah status pesanan (menunggu pembayaran → menunggu verifikasi → diproses → dikirim/siap diambil → selesai; bayar di tempat: menunggu konfirmasi → diproses; batal)
+- [x] Verifikasi bukti transfer (terima/tolak dengan alasan; bukti disimpan privat)
+- [x] Catatan internal
+- [x] Cetak/unduh faktur (halaman cetak, simpan PDF dari browser)
+- [x] Riwayat status penuh (`order_status_histories`: siapa, kapan, catatan)
+- [x] Notifikasi ke customer/admin (lonceng dashboard untuk owner/admin; email ke pembeli bila email terverifikasi. WhatsApp belum)
 
 ### 3.6 ADM-06: Transaksi kasir
 - [x] Daftar transaksi POS (admin: Penjualan; API: `GET /pos/transactions`)
@@ -173,8 +171,8 @@ Fondasi yang dibuat setelah audit:
 ### 3.8 ADM-08: Pengaturan toko
 - [x] Store schedules flow lengkap (Pengaturan Toko: jam buka per hari, libur khusus)
 - [x] Informasi toko (menu Pengaturan > Pengaturan Toko, owner: nama, alamat, telepon, catatan kaki struk, logo, zona waktu; `GET /store`)
-- [ ] Metode pembayaran
-- [ ] Area dan biaya antar
+- [x] Metode pembayaran pesanan online (rekening bank, gambar QRIS, bayar di tempat, catatan pembayaran)
+- [x] Area dan biaya antar (menu Pengaturan → Area antar; juga ambil di toko, minimal belanja, batas waktu bayar)
 - [x] Nomor WhatsApp toko (Pengaturan Toko, dipakai toko online)
 - [x] Pengaruh langsung ke toko online melalui API (`GET /store/public`, cache maks. 60 detik)
 
@@ -209,10 +207,10 @@ Fondasi yang dibuat setelah audit:
   - [ ] `GOOGLE_CLIENT_ID` dan SMTP di server produksi
 - [x] PricingService (harga khusus per satuan dan jenis harga, lalu harga dasar × isi)
 - [x] StockService (`increase`, `decrease`, `adjust`, `opname`)
-- [ ] OrderService
-- [ ] PaymentService
+- [x] OrderService
+- [ ] PaymentService (pembayaran pesanan online ditangani OrderService; payment gateway belum)
 - [ ] Queue/notification jobs
-- [ ] Scheduled tasks untuk pembatalan otomatis
+- [x] Scheduled tasks untuk pembatalan otomatis (`orders:cancel-overdue` tiap 15 menit, butuh cron `schedule:run`)
 
 ### 4.2 Endpoint API publik
 - [x] `GET /products` (aktif saja; cari, filter kategori/merek, urut; `stock_status` tanpa jumlah; throttle 120/menit)
@@ -220,14 +218,8 @@ Fondasi yang dibuat setelah audit:
 - [x] `GET /categories` (+ `GET /brands`; slug, jumlah produk aktif, urutan kategori bisa diseret di dashboard)
 - [x] `GET /store/schedule`, dibuat sebagai `GET /store/public`: alamat, kontak, WhatsApp, jadwal mingguan, libur khusus, status buka saat ini
 - [x] Katalog publik di-cache 60 detik + header `Cache-Control: public` (respons ±3,8 dtk → dari cache)
-- [ ] `POST /register`
-- [ ] `POST /login`
-- [ ] `GET /me`
-- [ ] `GET/POST /addresses`
-- [ ] `POST /orders`
-- [ ] `GET /orders`
-- [ ] `GET /orders/{id}`
-- [ ] `POST /orders/{id}/payment-proof`
+- [x] `POST /register`, `POST /login`, `GET /me`, `GET/POST /addresses` (dibuat di bawah `/customer/*`)
+- [x] `POST /orders`, `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/payment-proof` (dibuat sebagai `/customer/orders…`, plus `GET /customer/checkout/options`, `POST /customer/checkout/preview`, `POST /customer/orders/{id}/cancel`)
 
 ### 4.3 Endpoint kasir
 - [x] `POST /pos/transactions` (wajib header `Idempotency-Key`)
@@ -270,8 +262,8 @@ Fondasi yang dibuat setelah audit:
 - [x] Satuan dasar dan konversi satuan (stok desimal dalam satuan dasar, satuan dasar terkunci setelah ada mutasi)
 - [x] Harga tercatat saat transaksi (harga, HPP, satuan dan isi per item)
 - [ ] Harga beli rahasia untuk owner/admin tertentu
-- [ ] Pembatalan & retur mencatat stok kebalikan. Pembatalan pembelian selesai (owner, mutasi PURCHASE_CANCEL), penjualan dan retur belum
-- [ ] Status pesanan flow lengkap
+- [ ] Pembatalan & retur mencatat stok kebalikan. Pembatalan pembelian (PURCHASE_CANCEL), penjualan kasir dan pesanan online (SALE_CANCEL) selesai; retur belum
+- [x] Status pesanan flow lengkap
 - [ ] Tidak ada penghapusan permanen untuk transaksi/pembelian/stok
 - [x] `Idempotency-Key` diterapkan pada endpoint pembuatan transaksi (kirim ulang mengembalikan nota yang sama, kunci sama dengan isi berbeda ditolak 409)
 - [x] Error handling dengan format seragam (`{code, message, details|errors}`)

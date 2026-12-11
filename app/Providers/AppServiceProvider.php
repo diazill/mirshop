@@ -47,6 +47,7 @@ class AppServiceProvider extends ServiceProvider
         Relation::morphMap([
             'purchase' => Purchase::class,
             'transaction' => Transaction::class,
+            'order' => \App\Models\Order::class,
         ]);
 
         // Dokumentasi API (/docs/api): hanya owner dan admin yang login di panel admin.
@@ -84,6 +85,10 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perHour(5)->by('customer-forgot-email:' . sha1($email)),
             ];
         });
+
+        // Buat pesanan / unggah bukti bayar: 10 per menit per akun.
+        RateLimiter::for('customer-order', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('customer-order:' . ($request->user()?->getAuthIdentifier() ?? ClientIp::of($request))));
 
         RateLimiter::for('customer-api', fn (Request $request): Limit => Limit::perMinute(120)
             ->by('customer-api:' . ($request->user()?->getAuthIdentifier() ?? ClientIp::of($request))));

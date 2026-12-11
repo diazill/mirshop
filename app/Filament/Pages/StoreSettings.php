@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\StoreClosure;
 use App\Models\StoreSchedule;
 use App\Support\AuditLogger;
+use App\Support\OrderSettings;
 use App\Support\StoreProfile;
 use Carbon\CarbonImmutable;
 use Filament\Forms;
@@ -62,7 +63,7 @@ class StoreSettings extends Page implements Forms\Contracts\HasForms
             ->map(fn (StoreClosure $c): array => ['date' => $c->date->toDateString(), 'reason' => $c->reason])
             ->all();
 
-        $this->form->fill(StoreProfile::all() + ['schedule' => $schedule, 'closures' => $closures]);
+        $this->form->fill(StoreProfile::all() + OrderSettings::formState() + ['schedule' => $schedule, 'closures' => $closures]);
     }
 
     public function form(Form $form): Form
@@ -109,6 +110,68 @@ class StoreSettings extends Page implements Forms\Contracts\HasForms
                         Forms\Components\TextInput::make('store_maps_url')->label('Link Google Maps')->url()->maxLength(300)->columnSpanFull(),
                         Forms\Components\TextInput::make('store_latitude')->label('Latitude')->numeric()->minValue(-90)->maxValue(90),
                         Forms\Components\TextInput::make('store_longitude')->label('Longitude')->numeric()->minValue(-180)->maxValue(180),
+                    ]),
+
+                Forms\Components\Section::make('Pesanan online')
+                    ->description('Checkout di website toko. Area antar dan ongkir diatur di menu Pengaturan → Area antar.')
+                    ->columns(2)
+                    ->schema([
+                        Forms\Components\Toggle::make('orders_enabled')
+                            ->label('Terima pesanan online')
+                            ->helperText('Matikan bila sedang tidak bisa melayani: tombol checkout di toko online disembunyikan.')
+                            ->columnSpanFull(),
+                        Forms\Components\Toggle::make('order_delivery_enabled')->label('Bisa diantar')->helperText('Butuh minimal satu area antar aktif.'),
+                        Forms\Components\Toggle::make('order_pickup_enabled')->label('Bisa ambil di toko'),
+                        Forms\Components\TextInput::make('order_payment_hours')
+                            ->label('Batas waktu bayar')
+                            ->numeric()
+                            ->integer()
+                            ->required()
+                            ->minValue(OrderSettings::MIN_PAYMENT_HOURS)
+                            ->maxValue(OrderSettings::MAX_PAYMENT_HOURS)
+                            ->suffix('jam')
+                            ->helperText('Pesanan transfer/QRIS tanpa bukti bayar dibatalkan otomatis setelah ini.'),
+                        Forms\Components\TextInput::make('order_min_amount')
+                            ->label('Minimal belanja (opsional)')
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->prefix('Rp')
+                            ->helperText('Belum termasuk ongkir. Kosongkan bila tidak ada.'),
+                    ]),
+
+                Forms\Components\Section::make('Pembayaran pesanan online')
+                    ->description('Cara bayar hanya muncul di checkout bila sudah diisi: transfer butuh rekening, QRIS butuh gambar.')
+                    ->columns(2)
+                    ->schema([
+                        Forms\Components\Repeater::make('payment_bank_accounts')
+                            ->label('Rekening bank')
+                            ->columns(3)
+                            ->defaultItems(0)
+                            ->maxItems(10)
+                            ->addActionLabel('Tambah rekening')
+                            ->schema([
+                                Forms\Components\TextInput::make('bank')->label('Bank')->required()->maxLength(50)->placeholder('BRI'),
+                                Forms\Components\TextInput::make('account_number')->label('Nomor rekening')->required()->maxLength(40),
+                                Forms\Components\TextInput::make('account_name')->label('Atas nama')->required()->maxLength(100),
+                            ])
+                            ->columnSpanFull(),
+                        Forms\Components\FileUpload::make('payment_qris_image')
+                            ->label('Gambar QRIS (opsional)')
+                            ->image()
+                            ->disk('s3')
+                            ->directory('toko')
+                            ->maxSize(2048)
+                            ->helperText('QRIS statis toko. Kosongkan bila tidak menerima QRIS.'),
+                        Forms\Components\Toggle::make('order_pay_on_delivery_enabled')
+                            ->label('Bayar di tempat')
+                            ->helperText('Pembeli membayar saat barang diantar atau diambil. Pesanan perlu dikonfirmasi dulu.'),
+                        Forms\Components\Textarea::make('payment_note')
+                            ->label('Catatan pembayaran (opsional)')
+                            ->rows(2)
+                            ->maxLength(300)
+                            ->placeholder('Mis. transfer sesuai total, lalu unggah bukti di halaman pesanan.')
+                            ->columnSpanFull(),
                     ]),
 
                 Forms\Components\Section::make('Jam buka')
@@ -165,6 +228,7 @@ class StoreSettings extends Page implements Forms\Contracts\HasForms
         DB::transaction(function () use ($state): void {
             $before = $this->hoursSnapshot();
             StoreProfile::save($state); // tiap key yang berubah tercatat sendiri di audit log (model Setting)
+            OrderSettings::save($state);
 
             foreach (self::DAYS as $day => $name) {
                 $row = $state['schedule'][$day] ?? [];

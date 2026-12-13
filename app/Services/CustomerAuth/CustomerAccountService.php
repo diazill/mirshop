@@ -2,6 +2,7 @@
 
 namespace App\Services\CustomerAuth;
 
+use App\Enums\OrderStatus;
 use App\Exceptions\CustomerAccountException;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
@@ -156,18 +157,114 @@ class CustomerAccountService
     }
 
     /**
-     * Hapus akun (soft delete) atas permintaan pelanggan. Token, alamat, keranjang, dan OTP langsung dihapus;
-     * data akun disimpan sesuai kebijakan retensi lalu dihapus permanen.
+     * Hapus akun atas permintaan pelanggan. Token, alamat, keranjang, dan OTP dihapus, data pribadi di baris akun
+     * dikosongkan, lalu akun di-soft delete. Barisnya tetap ada supaya pesanan lama masih punya rujukan.
+     *
+     * Pengosongan harus sebelum delete(): audit log `deleted` memakai nama dan email dari model ini.
+     *
+     * @throws CustomerAccountException PESANAN_MASIH_BERJALAN
      */
     public function delete(CustomerAccount $account): void
     {
         DB::transaction(function () use ($account): void {
+            // Kunci baris akun (checkout juga menguncinya) supaya tidak ada pesanan baru masuk di antara cek dan hapus.
+            CustomerAccount::query()->whereKey($account->id)->lockForUpdate()->first();
+            $this->assertNoOrdersInProgress($account);
+
             $this->revokeTokens($account);
             $account->addresses()->delete();
             $account->cartItems()->delete();
-            DB::table('customer_otps')->where('customer_account_id', $account->id)->delete();
+            $this->scrub($account);
             $account->delete();
         });
+    }
+
+    /** Pembeli kehilangan akses ke pesanannya bila akun dihapus, jadi pesanan harus selesai atau batal dulu. */
+    public function assertNoOrdersInProgress(CustomerAccount $account): void
+    {
+        $open = $account->orders()
+            ->whereNotIn('status', [OrderStatus::Completed, OrderStatus::Cancelled])
+            ->orderBy('id')
+            ->pluck('order_no')
+            ->all();
+
+        if ($open !== []) {
+            throw CustomerAccountException::ordersInProgress($open);
+        }
+    }
+
+    /** Kosongkan data pribadi akun yang sudah terhapus. False bila akun itu masih aktif atau sudah kosong. */
+    public function scrubDeleted(int $accountId): bool
+    {
+        return DB::transaction(function () use ($accountId): bool {
+            $account = CustomerAccount::query()->deletedWithPersonalData()->lockForUpdate()->find($accountId);
+
+            if (! $account) {
+                return false;
+            }
+
+            $this->scrub($account);
+
+            return true;
+        });
+    }
+
+    /** Dipanggil di dalam transaksi. saveQuietly: event `updated` akan menyalin email dan HP lama ke audit log. */
+    private function scrub(CustomerAccount $account): void
+    {
+        $email = $account->email;
+        $phone = $account->phone;
+        $others = fn () => CustomerAccount::query()->whereKeyNot($account->id);
+
+        DB::table('customer_otps')->where('customer_account_id', $account->id)->delete();
+
+        // OTP login dan token reset hanya dikenali dari nomor/email. Lewati bila sudah dipakai akun lain yang aktif.
+        if ($phone !== null && ! $others()->where('phone', $phone)->exists()) {
+            DB::table('customer_otps')->where('phone', $phone)->delete();
+        }
+
+        if ($email !== null && ! $others()->where('email', $email)->exists()) {
+            DB::table('customer_password_reset_tokens')->where('email', $email)->delete();
+        }
+
+        $this->scrubOnlineCustomers($account);
+
+        $account->forceFill(
+            ['name' => CustomerAccount::DELETED_NAME, 'is_active' => false]
+            + array_fill_keys(CustomerAccount::PERSONAL_FIELDS, null)
+        )->saveQuietly();
+    }
+
+    /**
+     * Pelanggan toko yang dibuat otomatis dari pesanan akun ini ikut dikosongkan dan dihapus. Dibiarkan bila dibuat
+     * kasir/admin, sudah punya nota kasir, atau masih dipakai akun lain. Dicari juga lewat pesanan, karena admin bisa
+     * sudah mengubah tautan akunnya.
+     */
+    private function scrubOnlineCustomers(CustomerAccount $account): void
+    {
+        $ids = $account->orders()->whereNotNull('customer_id')->pluck('customer_id')->push($account->customer_id)->filter()->unique();
+
+        Customer::withTrashed()
+            ->whereKey($ids->all())
+            ->where('from_online_store', true)
+            ->whereDoesntHave('transactions')
+            ->whereDoesntHave('onlineAccounts', fn ($q) => $q->whereKeyNot($account->id))
+            ->lockForUpdate()
+            ->get()
+            ->each(function (Customer $customer): void {
+                // Diam-diam dulu, baru delete(): nama lama tidak tersalin ke audit log.
+                $customer->forceFill([
+                    'name' => Customer::DELETED_NAME,
+                    'phone' => null,
+                    'address' => null,
+                    'notes' => null,
+                    'is_active' => false,
+                ])->saveQuietly();
+
+                if (! $customer->trashed()) {
+                    $customer->delete(); // soft delete: HP kasir ikut menghapusnya saat sinkron
+                }
+            });
     }
 
     /** Email verifikasi. Gagal kirim tidak menggagalkan pendaftaran; pelanggan bisa minta kirim ulang. */

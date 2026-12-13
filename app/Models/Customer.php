@@ -22,6 +22,9 @@ class Customer extends Model
     use RecordsSyncDeletion;
     use SoftDeletes;
 
+    /** Pengganti nama bila datanya dikosongkan karena akun toko online pemiliknya dihapus. */
+    public const DELETED_NAME = 'Pelanggan dihapus';
+
     /** Pembuatan tidak dicatat (sering, dari kasir); yang dicatat: ganti nama, nonaktif, hapus. */
     public function auditEvents(): array
     {
@@ -42,6 +45,7 @@ class Customer extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'from_online_store' => 'boolean', // dibuat otomatis dari pesanan online; tidak fillable
         'credit_limit' => 'integer',
     ];
 

@@ -7,6 +7,7 @@ use App\Enums\OrderStatus;
 use App\Filament\Pages\StoreSettings;
 use App\Filament\Resources\OrderResource\Pages\ListOrders;
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
+use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\CustomerAddress;
@@ -14,9 +15,11 @@ use App\Models\DeliveryArea;
 use App\Models\InventoryMovement;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\Transaction;
 use App\Models\Unit;
 use App\Models\User;
 use App\Notifications\OrderStatusChanged;
+use App\Services\CustomerAuth\CustomerAccountService;
 use App\Services\OrderService;
 use App\Services\StockService;
 use App\Support\OrderSettings;
@@ -432,6 +435,84 @@ class OnlineOrderTest extends TestCase
         $this->getJson("/api/v1/customer/orders/{$id}")->assertOk()->assertDontSee('Cek mutasi BRI');
     }
 
+    public function test_order_survives_account_deletion_and_still_opens_in_dashboard(): void
+    {
+        $order = Order::query()->findOrFail($this->postOrder($this->deliveryBody(), 'del')->json('data.id'));
+        app(OrderService::class)->cancelByStaff($order, $this->owner, 'Tes');
+        app(CustomerAccountService::class)->delete($this->account);
+
+        $order->refresh();
+        $this->assertSame($this->account->id, $order->customer_account_id);
+        $this->assertSame('Budi', $order->customer_name);
+        $this->assertSame('Jl. Mawar 1', $order->address_line);
+
+        $this->actingAs($this->owner, 'web');
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertOk()->assertSee($order->order_no)->assertSee('Jl. Mawar 1');
+    }
+
+    public function test_account_cannot_be_deleted_while_an_order_is_in_progress(): void
+    {
+        $service = app(OrderService::class);
+        $order = Order::query()->findOrFail($this->postOrder($this->deliveryBody(), 'jalan')->json('data.id'));
+        $this->account->forceFill(['phone' => '6281234567890', 'phone_verified_at' => now()])->save();
+
+        $blocked = fn ($response) => $response->assertStatus(409)
+            ->assertJsonPath('code', 'PESANAN_MASIH_BERJALAN')
+            ->assertJsonPath('details.orders', [$order->order_no]);
+
+        $blocked($this->deleteJson('/api/v1/customer/me', ['current_password' => 'rahasia123']));
+        $blocked($this->postJson('/api/v1/customer/me/delete-otp'));
+
+        $service->ship($service->verifyPayment($order, $this->owner), $this->owner);
+        $blocked($this->deleteJson('/api/v1/customer/me', ['current_password' => 'rahasia123']));
+        $this->assertSame('budi@example.com', $this->account->fresh()->email);
+        $this->assertSame(1, $this->account->addresses()->count());
+
+        $service->complete($order, $this->owner);
+        $this->deleteJson('/api/v1/customer/me', ['current_password' => 'rahasia123'])->assertOk();
+        $this->assertSoftDeleted($this->account);
+    }
+
+    public function test_account_deletion_scrubs_the_store_customer_created_from_its_orders(): void
+    {
+        [$customer] = $this->completedOrderCustomer('c1');
+        $this->assertTrue($customer->from_online_store);
+        $lastAuditId = (int) AuditLog::query()->max('id');
+
+        app(CustomerAccountService::class)->delete($this->account->refresh());
+
+        $customer = Customer::withTrashed()->findOrFail($customer->id);
+        $this->assertTrue($customer->trashed());
+        $this->assertSame(['Pelanggan dihapus', null, null, null, false],
+            [$customer->name, $customer->phone, $customer->address, $customer->notes, $customer->is_active]);
+
+        $logs = AuditLog::query()->where('id', '>', $lastAuditId)->get();
+        $this->assertEqualsCanonicalizing(['customer', 'customer_account'], $logs->pluck('subject_type')->all());
+        $this->assertDoesNotMatchRegularExpression('/budi|81234567890|Mawar/i', $logs->toJson());
+    }
+
+    public function test_account_deletion_keeps_store_customers_used_or_created_by_staff(): void
+    {
+        // Sudah punya nota kasir: dibiarkan utuh.
+        [$customer, $order] = $this->completedOrderCustomer('c2');
+        Transaction::query()->create([
+            'invoice_no' => 'INV-TES', 'occurred_at' => now(), 'channel' => 'pos', 'source' => 'online', 'status' => 'paid',
+            'user_id' => $this->owner->id, 'customer_id' => $customer->id, 'customer_name' => 'Budi', 'cashier_name' => 'Kasir',
+            'total_amount' => 1000, 'payment_method' => 'tunai', 'paid_amount' => 1000, 'change_amount' => 0,
+        ]);
+
+        // Dibuat staf dan ditautkan manual: dibiarkan utuh.
+        $manual = Customer::query()->create(['name' => 'Budi Langganan', 'phone' => '081999999999', 'is_active' => true]);
+        $this->account->refresh()->forceFill(['customer_id' => $manual->id])->save();
+
+        app(CustomerAccountService::class)->delete($this->account);
+
+        $this->assertSame('Budi', $customer->fresh()->name);
+        $this->assertSame('081234567890', $customer->fresh()->phone);
+        $this->assertSame('Budi Langganan', $manual->fresh()->name);
+        $this->assertSame($customer->id, $order->fresh()->customer_id);
+    }
+
     public function test_store_settings_save_order_and_payment_settings(): void
     {
         $this->actingAs($this->owner, 'web');
@@ -462,6 +543,16 @@ class OnlineOrderTest extends TestCase
             'delivery_area_id' => $this->area->id,
             'payment_method' => 'transfer',
         ], $overrides);
+    }
+
+    /** @return array{0: Customer, 1: Order} */
+    private function completedOrderCustomer(string $key): array
+    {
+        $service = app(OrderService::class);
+        $order = Order::query()->findOrFail($this->postOrder($this->deliveryBody(), $key)->json('data.id'));
+        $order = $service->complete($service->ship($service->verifyPayment($order, $this->owner), $this->owner), $this->owner);
+
+        return [Customer::query()->findOrFail($order->customer_id), $order];
     }
 
     private function postOrder(array $body, ?string $key = null)

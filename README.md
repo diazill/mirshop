@@ -35,7 +35,9 @@ Aplikasi lain tidak boleh terhubung langsung ke database. Semua akses data lewat
 
 **Akun pelanggan toko online**
 - Daftar dan masuk dengan email + kata sandi, akun Google, atau nomor HP + OTP WhatsApp; satu akun bisa memakai beberapa cara masuk sekaligus.
-- Profil, buku alamat (maks. 10), keranjang tersimpan di akun, hapus akun.
+- Profil, buku alamat (maks. 10), keranjang tersimpan di akun.
+- Hapus akun mengosongkan nama, email, HP, kata sandi, dan tautan Google, serta menghapus alamat dan keranjang. Pesanan lama tetap disimpan untuk pembukuan. Ditolak selama masih ada pesanan berjalan. Pelanggan toko yang dibuat otomatis dari pesanan online ikut dikosongkan, kecuali sudah punya nota kasir.
+- Bukti persetujuan saat daftar dengan email: versi dan waktu persetujuan Syarat & Ketentuan/Kebijakan Privasi, serta waktu konfirmasi usia.
 - Terpisah dari staf (`users`) dan Pelanggan toko (`customers`). Akun yang nomor HP-nya sudah diverifikasi OTP otomatis tertaut ke Pelanggan toko dengan nomor yang sama (bila Pelanggan itu aktif dan belum tertaut ke akun lain). Selebihnya admin menautkan manual, menonaktifkan, atau mengirim tautan reset kata sandi dari menu **Penjualan → Akun toko online**.
 
 **Pesanan online**
@@ -151,6 +153,7 @@ Endpoint yang membuat data (nota, pelanggan, opname, koreksi stok, pesanan onlin
 |---|---|
 | `php artisan stock:verify [--product=ID]` | Cek apakah stok produk cocok dengan riwayat mutasinya |
 | `php artisan users:assign-role <email> <role>` | Ubah peran user (`owner`, `admin`, `kasir`, `gudang`) |
+| `php artisan customer-accounts:scrub-deleted [--dry-run]` | Kosongkan data pribadi akun toko online yang dihapus sebelum 13 Desember 2026 (aman diulang, tidak bisa dibatalkan: backup dulu) |
 | `php artisan orders:cancel-overdue` | Batalkan pesanan online transfer/QRIS yang lewat batas bayar tanpa bukti (terjadwal tiap 15 menit) |
 | `php artisan app-releases:sync` | Ambil 30 rilis terakhir aplikasi kasir dari GitHub (cadangan bila webhook terlewat) |
 | `php artisan customer-accounts:test [email] [--password=] [--phone=] [--name=] [--no-token]` | Buat atau perbarui akun toko online untuk dites sendiri (email dan HP langsung terverifikasi), lalu cetak token Bearer. Kata sandi acak bila tidak diisi |

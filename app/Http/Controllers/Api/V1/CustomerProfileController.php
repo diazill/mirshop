@@ -210,7 +210,7 @@ class CustomerProfileController extends Controller
      * Kirim OTP untuk menghapus akun.
      *
      * Ke nomor HP akun yang sudah terverifikasi. Dipakai akun tanpa kata sandi; kirim kodenya sebagai `otp_code`
-     * ke `DELETE /customer/me`.
+     * ke `DELETE /customer/me`. Masih ada pesanan berjalan → 409 `PESANAN_MASIH_BERJALAN`.
      */
     public function requestDeleteOtp(Request $request): JsonResponse
     {
@@ -221,6 +221,7 @@ class CustomerProfileController extends Controller
             throw new CustomerAccountException('HP_BELUM_TERVERIFIKASI', 'Akun ini belum punya nomor HP terverifikasi.');
         }
 
+        $this->accounts->assertNoOrdersInProgress($account);
         $this->otp->send($account->phone, CustomerOtp::PURPOSE_DELETE_ACCOUNT, $account, ClientIp::of($request));
 
         return response()->json([
@@ -238,7 +239,10 @@ class CustomerProfileController extends Controller
      *
      * Konfirmasi dengan salah satu: `current_password` (wajib bila akun punya kata sandi), `otp_code` (dari
      * `POST /customer/me/delete-otp`), atau `id_token` Google milik akun ini. Semua token, alamat, dan keranjang
-     * langsung dihapus. Email dan nomor HP bisa dipakai mendaftar lagi.
+     * langsung dihapus, dan data pribadi di akun dikosongkan (tidak bisa dikembalikan). Pesanan lama tetap disimpan
+     * toko untuk pembukuan. Email dan nomor HP bisa dipakai mendaftar lagi.
+     *
+     * Masih ada pesanan yang belum selesai atau batal → 409 `PESANAN_MASIH_BERJALAN`, nomor pesanannya di `details.orders`.
      */
     public function destroy(Request $request, GoogleTokenVerifier $verifier): JsonResponse
     {

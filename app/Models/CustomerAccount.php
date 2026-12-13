@@ -6,6 +6,7 @@ use App\Models\Concerns\Auditable;
 use App\Notifications\CustomerResetPassword;
 use Illuminate\Auth\Passwords\CanResetPassword;
 use Illuminate\Contracts\Auth\CanResetPassword as CanResetPasswordContract;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -28,6 +29,22 @@ class CustomerAccount extends Authenticatable implements CanResetPasswordContrac
     public const TOKEN_DAYS = 30;
 
     public const TOKEN_NAME = 'toko-online';
+
+    /** Pengganti nama pada akun yang sudah dihapus (kolom name tidak boleh null). */
+    public const DELETED_NAME = 'Akun dihapus';
+
+    /** Kolom yang dikosongkan saat akun dihapus, selain name dan is_active. */
+    public const PERSONAL_FIELDS = [
+        'email',
+        'email_verified_at',
+        'phone',
+        'phone_verified_at',
+        'password',
+        'remember_token',
+        'google_id',
+        'customer_id',
+        'last_login_at',
+    ];
 
     protected $fillable = [
         'name',
@@ -52,6 +69,8 @@ class CustomerAccount extends Authenticatable implements CanResetPasswordContrac
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
+            'age_confirmed_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
         ];
@@ -95,6 +114,18 @@ class CustomerAccount extends Authenticatable implements CanResetPasswordContrac
     public static function findByEmail(?string $email): ?self
     {
         return filled($email) ? static::query()->where('email', mb_strtolower(trim($email)))->first() : null;
+    }
+
+    /** Akun terhapus yang data pribadinya belum dikosongkan. */
+    public function scopeDeletedWithPersonalData(Builder $query): Builder
+    {
+        return $query->onlyTrashed()->where(function (Builder $q): void {
+            $q->where('name', '!=', self::DELETED_NAME)->orWhere('is_active', true);
+
+            foreach (self::PERSONAL_FIELDS as $field) {
+                $q->orWhereNotNull($field);
+            }
+        });
     }
 
     public function hasPassword(): bool
@@ -146,6 +177,12 @@ class CustomerAccount extends Authenticatable implements CanResetPasswordContrac
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class)->withTrashed();
+    }
+
+    /** @return HasMany<Order, $this> */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
     }
 
     /** @return HasMany<CustomerAddress, $this> */

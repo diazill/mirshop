@@ -16,6 +16,7 @@ use App\Services\CustomerAuth\CustomerAccountService;
 use App\Services\CustomerAuth\GoogleTokenVerifier;
 use App\Services\CustomerAuth\WhatsAppSender;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -646,6 +647,15 @@ class CustomerAccountApiTest extends TestCase
     {
         Notification::fake();
         $token = $this->register('budi@example.com');
+        $account = CustomerAccount::findByEmail('budi@example.com');
+        $customer = Customer::query()->create(['name' => 'Budi Toko', 'phone' => '081234567890', 'is_active' => true]);
+        $account->forceFill([
+            'phone' => '6281234567890', 'phone_verified_at' => now(), 'google_id' => 'google-budi', 'customer_id' => $customer->id,
+        ])->saveQuietly();
+        DB::table('customer_password_reset_tokens')->insert(['email' => 'budi@example.com', 'token' => 'x', 'created_at' => now()]);
+        // OTP login tidak terikat akun, hanya nomor HP.
+        CustomerOtp::query()->create(['phone' => '6281234567890', 'code_hash' => 'x', 'purpose' => 'login', 'expires_at' => now()]);
+
         $this->withToken($token)->postJson('/api/v1/customer/addresses', $this->addressData())->assertCreated();
         $this->withToken($token)->putJson('/api/v1/customer/cart', ['items' => [['product_id' => $this->product()->id, 'quantity' => 1]]])->assertOk();
 
@@ -653,9 +663,23 @@ class CustomerAccountApiTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['current_password']);
 
-        $this->withToken($token)->deleteJson('/api/v1/customer/me', ['current_password' => 'rahasia123'])->assertOk();
+        $lastAuditId = (int) AuditLog::query()->max('id');
+        $this->withToken($token)->deleteJson('/api/v1/customer/me', ['current_password' => 'rahasia123'])
+            ->assertOk()
+            ->assertExactJson(['message' => 'Akun sudah dihapus.']);
 
-        $this->assertSoftDeleted('customer_accounts', ['email' => 'budi@example.com']);
+        $this->assertSoftDeleted('customer_accounts', ['id' => $account->id]);
+        $this->assertScrubbed($account->id);
+        $this->assertDatabaseCount('customer_password_reset_tokens', 0);
+        $this->assertDatabaseCount('customer_otps', 0);
+        $this->assertNotNull($customer->fresh());
+
+        // Penghapusan tercatat, tanpa nama, email, atau HP.
+        $logs = AuditLog::query()->where('id', '>', $lastAuditId)->get();
+        $this->assertSame(['deleted'], $logs->pluck('action')->all());
+        $this->assertSame("Akun dihapus (#{$account->id})", $logs[0]->subject_label);
+        $this->assertDoesNotMatchRegularExpression('/budi|81234567890/i', $logs->toJson());
+
         $this->assertSame(0, CustomerAddress::query()->count());
         $this->assertDatabaseCount('customer_cart_items', 0);
         $this->assertDatabaseCount('personal_access_tokens', 0);
@@ -663,8 +687,103 @@ class CustomerAccountApiTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/v1/customer/me')->assertUnauthorized();
 
-        // Email bisa dipakai mendaftar lagi.
+        // Email dan nomor HP bisa dipakai mendaftar lagi.
         $this->register('budi@example.com');
+        CustomerAccount::findByEmail('budi@example.com')->update(['phone' => '6281234567890']);
+    }
+
+    public function test_failed_account_deletion_changes_nothing(): void
+    {
+        $account = $this->account(['email' => 'gagal@example.com', 'phone' => '6281234567890']);
+        $account->addresses()->create($this->addressData());
+        $account->createToken('toko-online');
+        $before = DB::table('customer_accounts')->find($account->id);
+
+        CustomerAccount::deleted(fn () => throw new \RuntimeException('gagal di tengah jalan'));
+
+        try {
+            app(CustomerAccountService::class)->delete($account);
+            $this->fail('Penghapusan seharusnya gagal.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('gagal di tengah jalan', $e->getMessage());
+        }
+
+        $this->assertEquals($before, DB::table('customer_accounts')->find($account->id));
+        $this->assertDatabaseCount('customer_addresses', 1);
+        $this->assertDatabaseCount('personal_access_tokens', 1);
+        $this->assertSame(0, AuditLog::query()->where('action', 'deleted')->count());
+    }
+
+    public function test_scrub_command_empties_previously_deleted_accounts_only(): void
+    {
+        $old = $this->account(['email' => 'lama@example.com', 'phone' => '6281234567890', 'google_id' => 'g-lama']);
+        DB::table('customer_accounts')->where('id', $old->id)->update(['deleted_at' => now()]);
+
+        // Pemilik email dan nomor yang sama sudah mendaftar lagi: akun aktifnya tidak boleh terganggu.
+        $active = $this->account(['email' => 'lama@example.com', 'phone' => '6281234567890', 'phone_verified_at' => now()]);
+        DB::table('customer_password_reset_tokens')->insert(['email' => 'lama@example.com', 'token' => 'x', 'created_at' => now()]);
+        CustomerOtp::query()->create(['phone' => '6281234567890', 'code_hash' => 'x', 'purpose' => 'login', 'expires_at' => now()]);
+        $activeBefore = DB::table('customer_accounts')->find($active->id);
+        $audits = AuditLog::query()->count();
+
+        $this->artisan('customer-accounts:scrub-deleted', ['--dry-run' => true])
+            ->expectsOutputToContain('1 akun terhapus')
+            ->doesntExpectOutputToContain('lama@example.com')
+            ->assertSuccessful();
+        $this->assertSame('lama@example.com', DB::table('customer_accounts')->find($old->id)->email);
+
+        $this->artisan('customer-accounts:scrub-deleted')
+            ->expectsOutputToContain('1 akun terhapus')
+            ->doesntExpectOutputToContain('lama@example.com')
+            ->doesntExpectOutputToContain('81234567890')
+            ->assertSuccessful();
+
+        $this->assertScrubbed($old->id);
+        $this->assertEquals($activeBefore, DB::table('customer_accounts')->find($active->id));
+        $this->assertDatabaseCount('customer_password_reset_tokens', 1);
+        $this->assertDatabaseCount('customer_otps', 1);
+        $this->assertSame($audits, AuditLog::query()->count());
+
+        $this->artisan('customer-accounts:scrub-deleted')->expectsOutputToContain('Tidak ada akun terhapus')->assertSuccessful();
+    }
+
+    public function test_register_records_consent_with_server_time_when_sent(): void
+    {
+        Notification::fake();
+        $this->freezeSecond();
+        $body = ['name' => 'Budi', 'password' => 'rahasia123', 'password_confirmation' => 'rahasia123'];
+
+        $this->postJson('/api/v1/customer/register', $body + [
+            'email' => 'setuju@example.com', 'terms_version' => '2026-12-11', 'age_confirmed' => true,
+            'terms_accepted_at' => '2000-01-01', 'age_confirmed_at' => '2000-01-01',
+        ])->assertCreated();
+
+        $account = CustomerAccount::findByEmail('setuju@example.com');
+        $this->assertSame('2026-12-11', $account->terms_version);
+        $this->assertTrue($account->terms_accepted_at->equalTo(now()));
+        $this->assertTrue($account->age_confirmed_at->equalTo(now()));
+
+        // Toko online versi lama belum mengirim keduanya; false juga tidak dianggap konfirmasi.
+        foreach (['lama@example.com' => [], 'tidak@example.com' => ['age_confirmed' => false]] as $email => $extra) {
+            $this->postJson('/api/v1/customer/register', $body + ['email' => $email] + $extra)->assertCreated();
+            $account = CustomerAccount::findByEmail($email);
+            $this->assertNull($account->terms_version);
+            $this->assertNull($account->terms_accepted_at);
+            $this->assertNull($account->age_confirmed_at);
+        }
+    }
+
+    private function assertScrubbed(int $accountId): void
+    {
+        $row = (array) DB::table('customer_accounts')->find($accountId);
+
+        $this->assertSame('Akun dihapus', $row['name']);
+        $this->assertFalse((bool) $row['is_active']);
+        $this->assertNotNull($row['deleted_at']);
+
+        foreach (['email', 'email_verified_at', 'phone', 'phone_verified_at', 'password', 'remember_token', 'google_id', 'customer_id', 'last_login_at'] as $column) {
+            $this->assertNull($row[$column], "Kolom {$column} belum kosong.");
+        }
     }
 
     public function test_otp_only_account_is_deleted_with_an_otp_code(): void

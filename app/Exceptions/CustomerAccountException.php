@@ -127,6 +127,17 @@ class CustomerAccountException extends BusinessException
         return new self('NAMA_DIPERLUKAN', 'Nomor ini belum terdaftar. Isi nama untuk membuat akun baru.');
     }
 
+    /** @param  array<int, string>  $orderNumbers */
+    public static function ordersInProgress(array $orderNumbers): self
+    {
+        return new self(
+            'PESANAN_MASIH_BERJALAN',
+            'Akun belum bisa dihapus karena masih ada pesanan yang berjalan. Tunggu sampai pesanan selesai, atau batalkan pesanannya dulu.',
+            409,
+            ['orders' => $orderNumbers],
+        );
+    }
+
     public static function lastLoginMethod(): self
     {
         return new self('CARA_MASUK_TERAKHIR', 'Ini satu-satunya cara masuk ke akun Anda. Tambahkan cara masuk lain terlebih dahulu.');

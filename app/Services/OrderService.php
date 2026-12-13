@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\MovementType;
 use App\Enums\OrderPaymentMethod;
 use App\Enums\OrderStatus;
+use App\Exceptions\CustomerAccountException;
 use App\Exceptions\IdempotencyConflictException;
 use App\Exceptions\OrderException;
 use App\Models\Customer;
@@ -162,6 +163,11 @@ class OrderService
 
         try {
             $order = DB::transaction(function () use ($account, $input, $idempotencyKey, $hash, $deliveryMethod, $paymentMethod, $address, $area, $phone, $lines, $subtotal, $fee, $total): Order {
+                // Kunci akun: penghapusan akun yang bersamaan menunggu, lalu melihat pesanan ini (atau sebaliknya).
+                if (! CustomerAccount::query()->whereKey($account->id)->lockForUpdate()->first()) {
+                    throw CustomerAccountException::inactive();
+                }
+
                 $status = $paymentMethod->needsProof() ? OrderStatus::AwaitingPayment : OrderStatus::AwaitingConfirmation;
 
                 $order = Order::query()->create([
@@ -555,13 +561,14 @@ class OrderService
             return null; // nomor sudah dipakai Pelanggan lain: admin menautkan manual bila memang orang yang sama
         }
 
-        $customer = Customer::query()->create([
+        $customer = new Customer([
             'name' => $order->customer_name,
             'phone' => $phone,
             'address' => $order->isDelivery() ? Str::limit((string) $order->addressText(), 497) : null,
             'notes' => "Dari toko online (pesanan {$order->order_no})",
             'is_active' => true,
         ]);
+        $customer->forceFill(['from_online_store' => true])->save();
 
         $account->forceFill(['customer_id' => $customer->id])->save();
 

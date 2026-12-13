@@ -42,6 +42,9 @@ class CustomerAuthController extends Controller
      * Mengirim email verifikasi (tautan ke `/akun/verifikasi-email` di toko online). Akun yang emailnya belum
      * diverifikasi tetap boleh masuk. Email yang sudah dipakai → 422 `EMAIL_SUDAH_TERDAFTAR`.
      *
+     * Bukti persetujuan (opsional): `terms_version` = tanggal berlaku Syarat & Ketentuan dan Kebijakan Privasi yang
+     * disetujui, mis. `2026-12-11`; `age_confirmed: true` = pendaftar mencentang konfirmasi usia. Waktunya dicatat server.
+     *
      * @unauthenticated
      */
     public function register(Request $request): JsonResponse
@@ -50,6 +53,8 @@ class CustomerAuthController extends Controller
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'email' => ['required', 'string', 'email:rfc', 'max:150'],
             'password' => ['required', 'string', 'min:8', 'max:100', 'confirmed'],
+            'terms_version' => ['nullable', 'string', 'max:20'],
+            'age_confirmed' => ['nullable', 'boolean'],
         ]);
 
         if (CustomerAccount::findByEmail($data['email'])) {
@@ -57,11 +62,19 @@ class CustomerAuthController extends Controller
         }
 
         try {
-            $account = CustomerAccount::query()->create([
+            $termsVersion = $data['terms_version'] ?? null;
+
+            $account = new CustomerAccount([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'password' => $data['password'],
             ]);
+            // Kolom persetujuan sengaja tidak fillable: hanya diisi di sini, dengan waktu server.
+            $account->forceFill([
+                'terms_version' => $termsVersion,
+                'terms_accepted_at' => $termsVersion === null ? null : now(),
+                'age_confirmed_at' => ($data['age_confirmed'] ?? false) ? now() : null,
+            ])->save();
         } catch (UniqueConstraintViolationException) {
             throw CustomerAccountException::emailTaken();
         }
